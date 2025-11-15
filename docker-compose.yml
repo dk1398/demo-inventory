@@ -1,0 +1,13 @@
+services:
+  postgres-db:
+    image: postgres:latest
+    restart: always
+    container_name: GadgetZone
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"

@@ -1,0 +1,224 @@
+// ==========================================
+// PRISMA SCHEMA – SISTEMA DE TIENDA DE COMPUTADORAS
+// ==========================================
+// Incluye gestión de usuarios, productos, categorías,
+// ventas, historial de precios, movimientos de stock,
+// servicios técnicos y auditoría (log de cambios).
+// ==========================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMERACIONES
+// ==========================================
+
+// Roles disponibles dentro del sistema
+enum Role {
+  user
+  technique
+  seller
+  admin
+}
+
+// Tipo de descuento aplicable a una venta
+enum DiscountType {
+  percent // Descuento en porcentaje (%)
+  amount // Descuento fijo en moneda
+}
+
+// Tipo de movimiento de inventario
+enum MovementType {
+  IN // Entrada de stock (compra o ajuste positivo)
+  OUT // Salida de stock (venta o ajuste negativo)
+  ADJUSTMENT // Ajuste manual
+}
+
+// Estado del servicio técnico
+enum ServiceStatus {
+  pending // En espera de revisión
+  in_progress // En reparación
+  completed // Finalizado
+}
+
+// ==========================================
+// MODELOS
+// ==========================================
+
+// --------------------
+// Usuarios del sistema
+// --------------------
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  emailVerified DateTime?
+  password      String
+  role          Role      @default(user)
+  image         String?
+  state         Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relaciones
+  stockMovements StockMovement[]
+  priceHistory   PriceHistory[]
+  sales          Sale[]
+  techServices   TechService[]
+  auditLogs      AuditLog[]
+}
+
+// --------------------
+// Categorías de productos
+// --------------------
+model CategoryProduct {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  state     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones 
+  products Product[]
+}
+
+// --------------------
+// Productos
+// --------------------
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  barcode     String?  @unique // Código de barras único
+  description String?
+  state       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relaciones
+  category          CategoryProduct @relation(fields: [categoryProductId], references: [id])
+  categoryProductId String
+
+  priceHistory   PriceHistory[]
+  stockMovements StockMovement[]
+  saleDetails    SaleDetail[]
+}
+
+// --------------------
+// Historial de precios del producto
+// --------------------
+model PriceHistory {
+  id            String    @id @default(uuid())
+  purchasePrice Decimal   @default(0) // Precio de compra
+  salePrice     Decimal   @default(0) // Precio de venta
+  startDate     DateTime  @default(now())
+  endDate       DateTime?
+  state         Boolean   @default(true)
+  updatedAt     DateTime  @updatedAt
+
+  // Relaciones
+  product   Product @relation(fields: [productId], references: [id])
+  productId String
+
+  user   User   @relation(fields: [userId], references: [id])
+  userId String
+}
+
+// --------------------
+// Movimientos de inventario
+// --------------------
+model StockMovement {
+  id            String       @id @default(uuid())
+  movementType  MovementType // Tipo de movimiento
+  quantity      Int // Cantidad afectada
+  remainingQuantity Int?     // sólo aplica para entradas (IN)
+  purchasePrice Decimal // Costo de compra
+  unitPrice     Decimal // Precio unitario de venta o ajuste
+  reference     String? // Ej: "Compra #123", "Venta #456"
+  state         Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  // Relaciones
+  user      User    @relation(fields: [userId], references: [id])
+  userId    String
+  product   Product @relation(fields: [productId], references: [id])
+  productId String
+}
+
+// --------------------
+// Ventas
+// --------------------
+model Sale {
+  id            String        @id @default(uuid())
+  customerName  String?       @default("Cliente")
+  discountType  DiscountType? // Tipo de descuento (% o monto)
+  discountValue Decimal? // Valor del descuento
+  subtotal      Decimal // Total sin descuento
+  total         Decimal       @default(0) // Total con descuento aplicado
+  state         Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  // Relaciones
+  user    User         @relation(fields: [userId], references: [id])
+  userId  String
+  details SaleDetail[]
+}
+
+// --------------------
+// Detalle de cada venta
+// --------------------
+model SaleDetail {
+  id        String   @id @default(uuid())
+  quantity  Int // Cantidad vendida
+  unitPrice Decimal // Precio unitario en el momento de la venta
+  subtotal  Decimal // Total por línea
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  sale      Sale    @relation(fields: [saleId], references: [id])
+  saleId    String
+  product   Product @relation(fields: [productId], references: [id])
+  productId String
+}
+
+// --------------------
+// Servicios técnicos
+// --------------------
+model TechService {
+  id           String        @id @default(uuid())
+  customerName String // Nombre del cliente
+  description  String // Descripción del problema
+  status       ServiceStatus @default(pending)
+  serviceCost  Decimal? // Costo del servicio
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  // Relaciones
+  user   User?   @relation(fields: [userId], references: [id])
+  userId String?
+}
+
+// --------------------
+// Registro de auditoría
+// --------------------
+model AuditLog {
+  id          String   @id @default(uuid())
+  action      String // Ej: "CREATE", "UPDATE", "DELETE"
+  tableName   String // Nombre de la tabla afectada (ej: "Product")
+  recordId    String? // ID del registro afectado
+  oldValues   Json? // Valores anteriores
+  newValues   Json? // Valores nuevos
+  description String? // Descripción opcional
+  createdAt   DateTime @default(now())
+
+  // Relaciones
+  user   User?   @relation(fields: [userId], references: [id])
+  userId String?
+}
